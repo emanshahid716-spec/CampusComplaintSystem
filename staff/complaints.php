@@ -1,0 +1,11 @@
+<?php
+require_once __DIR__.'/../includes/auth.php';require_once __DIR__.'/../includes/functions.php';require_once __DIR__.'/../config/database.php';requireRole('staff');$uid=(int)$_SESSION['user_id'];
+if($_SERVER['REQUEST_METHOD']==='POST'&&csrfValid()){
+ $id=(int)($_POST['id']??0);$comment=clean($_POST['comment']??'');$status=$_POST['status']??'';
+ $check=$pdo->prepare("SELECT c.id FROM complaints c LEFT JOIN complaint_assignments a ON a.complaint_id=c.id WHERE c.id=?");$check->execute([$id]);
+ if($check->fetch()){if($comment!=='')$pdo->prepare("INSERT INTO complaint_comments(complaint_id,user_id,comment,visibility) VALUES(?,?,?,'Internal')")->execute([$id,$uid,$comment]);if(in_array($status,['Under Review','In Progress','Resolved'],true))changeComplaintStatus($pdo,$id,$status,$uid,$comment);setFlash('success','Complaint updated.');}
+ redirect('complaints.php');
+}
+$sql="SELECT DISTINCT c.*,cat.category_name FROM complaints c JOIN categories cat ON cat.id=c.category_id LEFT JOIN complaint_assignments a ON a.complaint_id=c.id WHERE 1=1";
+if('staff'==='handler'){$sql.=' AND a.handler_id='.(int)$uid;}$sql.=' ORDER BY c.created_at DESC';$rows=$pdo->query($sql)->fetchAll();$pageTitle='Complaint work queue';$layout='app';$activeNav='assigned';include __DIR__.'/../includes/header.php';?>
+<div class="card-box"><h2>Complaint work queue</h2><?php foreach($rows as $r):?><div class="border rounded p-3 mb-3"><div class="d-flex justify-content-between"><b><?=e($r['title'])?></b><?=statusBadge($r['status'])?></div><p class="small text-muted"><?=e($r['category_name'])?> · <?=e($r['priority'])?> · #<?=e($r['tracking_number']??$r['id'])?></p><p><?=e($r['description'])?></p><form method="post" class="row g-2"><?=csrfField()?><input type="hidden" name="id" value="<?=$r['id']?>"><div class="col-md-5"><input class="form-control" name="comment" placeholder="Add internal work note"></div><div class="col-md-4"><select class="form-select" name="status"><option value="">Keep status</option><option>Under Review</option><option>In Progress</option><option>Resolved</option></select></div><div class="col-md-3"><button class="btn btn-primary w-100">Update</button></div></form></div><?php endforeach;?><?php if(!$rows):?><p class="text-muted">No complaints available.</p><?php endif;?></div><?php include __DIR__.'/../includes/footer.php';?>

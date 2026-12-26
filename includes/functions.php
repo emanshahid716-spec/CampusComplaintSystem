@@ -1,0 +1,19 @@
+<?php
+function e(?string $v): string{return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}
+function textLength(string $v):int{return function_exists('mb_strlen')?mb_strlen($v,'UTF-8'):strlen($v);}
+function clean(string $v):string{return trim($v);}
+function redirect(string $u):void{header('Location: '.$u);exit;}
+function setFlash(string $t,string $m):void{$_SESSION['flash']=['type'=>$t,'message'=>$m];}
+function getFlash():?array{if(isset($_SESSION['flash'])){$f=$_SESSION['flash'];unset($_SESSION['flash']);return $f;}return null;}
+function csrfToken():string{if(empty($_SESSION['csrf']))$_SESSION['csrf']=bin2hex(random_bytes(32));return $_SESSION['csrf'];}
+function csrfField():string{return '<input type="hidden" name="csrf" value="'.e(csrfToken()).'">';}
+function csrfValid():bool{return isset($_POST['csrf'],$_SESSION['csrf'])&&hash_equals($_SESSION['csrf'],(string)$_POST['csrf']);}
+function allowedStatuses():array{return ['Submitted','Under Review','Approved','Assigned','In Progress','Resolved','Closed','Rejected','Pending'];}
+function statusBadge(string $s):string{$slug=['Submitted'=>'info','Under Review'=>'warning','Approved'=>'primary','Assigned'=>'primary','In Progress'=>'warning','Resolved'=>'success','Closed'=>'success','Rejected'=>'danger','Pending'=>'warning'];return '<span class="badge text-bg-'.($slug[$s]??'secondary').'">'.e($s).'</span>';}
+function formatDate(string $ts):string{return date('d M Y, h:i A',strtotime($ts));}
+function getCategories(PDO $pdo):array{return $pdo->query("SELECT id,category_name FROM categories WHERE status='Active' ORDER BY category_name")->fetchAll();}
+function getSummaryCounts(PDO $pdo,?int $sid=null):array{$sql="SELECT COUNT(*) total, SUM(status IN ('Submitted','Pending','Under Review','Approved','Assigned')) pending, SUM(status='In Progress') in_progress, SUM(status IN ('Resolved','Closed')) resolved FROM complaints";if($sid!==null){$st=$pdo->prepare($sql.' WHERE student_id=:sid');$st->execute([':sid'=>$sid]);}else{$st=$pdo->query($sql);}return array_map('intval',$st->fetch()?:['total'=>0,'pending'=>0,'in_progress'=>0,'resolved'=>0]);}
+function validateRegistration(string $n,string $em,string $p,string $c):array{$e=[];if(textLength($n)<3||textLength($n)>100)$e['name']='Name must be 3 to 100 characters.';if(!filter_var($em,FILTER_VALIDATE_EMAIL)||textLength($em)>150)$e['email']='Enter a valid email.';if(strlen($p)<8||!preg_match('/[A-Za-z]/',$p)||!preg_match('/\d/',$p))$e['password']='Use at least 8 characters with letters and numbers.';if($p!==$c)$e['confirm']='Passwords do not match.';return $e;}
+function validateComplaint(string $t,string $d,int $cid,array $ids):array{$e=[];if(!in_array($cid,$ids,true))$e['category']='Select a valid category.';if(textLength($t)<5||textLength($t)>150)$e['title']='Title must be 5 to 150 characters.';if(textLength($d)<15||textLength($d)>3000)$e['description']='Description must be 15 to 3000 characters.';return $e;}
+function notifyUser(PDO $pdo,int $uid,?int $cid,string $message):void{$s=$pdo->prepare('INSERT INTO notifications(user_id,complaint_id,message) VALUES(?,?,?)');$s->execute([$uid,$cid,$message]);}
+function changeComplaintStatus(PDO $pdo,int $cid,string $new,int $by,?string $remarks=null):void{$s=$pdo->prepare('SELECT status,student_id FROM complaints WHERE id=?');$s->execute([$cid]);$c=$s->fetch();if(!$c)return;$pdo->prepare('UPDATE complaints SET status=?,rejection_reason=IF(?="Rejected",?,rejection_reason),resolution_remarks=IF(? IN ("Resolved","Closed"),?,resolution_remarks) WHERE id=?')->execute([$new,$new,$remarks,$new,$remarks,$cid]);$pdo->prepare('INSERT INTO complaint_status_history(complaint_id,old_status,new_status,changed_by,remarks) VALUES(?,?,?,?,?)')->execute([$cid,$c['status'],$new,$by,$remarks]);if($c['student_id'])notifyUser($pdo,(int)$c['student_id'],$cid,'Complaint #'.$cid.' status changed to '.$new.'.');}
